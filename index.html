@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trading Journal</title>
+<style>
+:root{--bg:#0B1120;--cd:#151F32;--pri:#3B82F6;--win:#22C55E;--loss:#EF4444;--tx:#F8FAFC;--mut:#94A3B8;--bd:#25324b;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 -apple-system,"Noto Sans Thai",Segoe UI,sans-serif}
+nav{position:fixed;z-index:5;background:#0f1729;border-top:1px solid var(--bd);display:flex;bottom:0;left:0;right:0;padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px;font:inherit;font-size:12px}
+nav button.on{color:var(--pri);font-weight:600}
+main{padding:12px 12px 90px;max-width:1100px;margin:auto}
+@media(min-width:800px){nav{top:0;bottom:auto;right:auto;width:150px;flex-direction:column;border-top:0;border-right:1px solid var(--bd);padding-top:24px}nav button{text-align:left;padding:12px 18px;font-size:14px}main{margin-left:170px;padding-bottom:30px}}
+h1{font-size:18px;margin:4px 0}h2{font-size:15px;margin:0 0 8px}
+.cd{background:var(--cd);border-radius:12px;padding:12px;margin-bottom:12px}
+.g{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media(min-width:800px){.g{grid-template-columns:repeat(4,1fr)}}
+.k{background:var(--cd);border-radius:10px;padding:10px}.k b{display:block;font-size:17px;margin-top:2px}
+.mut{color:var(--mut)}.s{font-size:12px}.w{color:var(--win)}.l{color:var(--loss)}
+input,select,button.b,textarea{background:#0B1120;color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:8px;font:inherit}
+button.b{background:var(--pri);border:0;cursor:pointer}button.b.r{background:var(--loss)}button.b.o{background:none;border:1px solid var(--bd)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:right}th:first-child,td:first-child{text-align:left}
+tr.cl{cursor:pointer}.ch{width:100%;height:auto;display:block}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal div{border-radius:6px;padding:4px;min-height:48px;background:#1b2740;font-size:11px;cursor:pointer}
+.cal .h{background:none;min-height:0;text-align:center;color:var(--mut);cursor:default}
+.mo{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px}.mo>div{background:var(--cd);border-radius:12px;padding:16px;max-width:520px;width:100%;max-height:80vh;overflow:auto}
+.top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+pre{white-space:pre-wrap;margin:0;font:inherit}
+@media print{nav,.np{display:none}body{background:#fff;color:#000}.cd,.k{background:#fff}main{margin:0}}
+.lo nav,.lo .row.np{display:none}.lo main{margin-left:auto}textarea{background:#0B1120;color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:8px;font:inherit}
+</style></head><body>
+<nav id="nav"></nav>
+<main>
+<div class="top"><h1>📈 Trading Journal</h1><span id="st" class="s"></span></div>
+<div class="row np"><span class="mut s">ช่วงวิเคราะห์ (วันที่ปิดออเดอร์)</span><input type="date" id="rf" onchange="setR()"><input type="date" id="rt" onchange="setR()"><button class="b o" onclick="rf.value=rt.value='';setR()">ทั้งหมด</button></div>
+<div id="v"></div>
+<p class="s mut" style="margin-top:24px">เครื่องมือบันทึกสถิติส่วนตัว ไม่ใช่คำแนะนำการลงทุน · ข้อมูลของคุณเก็บแยกตามบัญชี</p>
+</main>
+<div id="mo" class="mo" style="display:none"><div id="mb"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const r2=x=>Math.round(x*100)/100,sum=(a,k)=>a.reduce((s,t)=>s+Math.round(t[k]*100),0)/100;
+const f=n=>n==null||isNaN(n)?'—':(n<0?'-':'')+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const cl=n=>n>0?'w':n<0?'l':'';
+let T=[],OPS=[],col=null,mode='load',view='dash',range={from:'',to:''},pend=null,sel=new Set(),cm=new Date(),cday=null,rp='day',tf={q:'',sym:'',dir:'',sort:'ct'},dl=null,sm=null;
+const VIEWS=[['dash','📊 Dashboard'],['tr','📋 เทรด'],['cal','📅 ปฏิทิน'],['rep','🧾 รายงาน'],['dat','💾 ข้อมูล']];
+
+/* ---------- storage (Supabase) ---------- */
+const SUPABASE_URL='https://usinmayntivuikoulmnw.supabase.co/rest/v1/';
+const SUPABASE_ANON_KEY='sb_publishable_tXVzmxImKHGVtCZYwUcpag_7RLw8oUC';
+let sb=null,EMAIL='';
+async function init(){
+  if(!/^https:\/\//.test(SUPABASE_URL)||SUPABASE_ANON_KEY.length<20||!window.supabase){
+    mode='local';render();$('#v').innerHTML='<div class="cd l">ยังไม่ได้ตั้งค่า SUPABASE_URL / SUPABASE_ANON_KEY ในไฟล์ index.html (ดู README)</div>';return}
+  sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+  sb.auth.onAuthStateChange((ev,ses)=>{
+    if(ses){EMAIL=ses.user.email||'';setTimeout(load,0)}else{T=[];OPS=[];EMAIL='';mode='auth';render()}});
+}
+async function load(){
+  mode='load';render();let all=[],from=0;
+  for(;;){
+    const{data,error}=await sb.from('journal_items').select('id,k,data').order('id').range(from,from+999);
+    if(error){mode='local';render();$('#v').innerHTML='<div class="cd l">โหลดข้อมูลไม่สำเร็จ: '+esc(error.message)+'</div>';return}
+    all=all.concat(data);if(data.length<1000)break;from+=1000}
+  T=[];OPS=[];all.forEach(r=>{const x={...r.data,id:r.id};(r.k==='t'?T:OPS).push(x)});
+  mode='cloud';render();
+}
+async function put(items){
+  for(let i=0;i<items.length;i+=200){
+    const rows=items.slice(i,i+200).map(x=>{const{id,...d}=x;return{id,k:x.k,data:d}});
+    const{error}=await sb.from('journal_items').upsert(rows,{onConflict:'user_id,id'});
+    if(error)throw new Error(error.message)}
+  await load();
+}
+async function del(ids){
+  for(let i=0;i<ids.length;i+=100){
+    const{error}=await sb.from('journal_items').delete().in('id',ids.slice(i,i+100));
+    if(error)throw new Error(error.message)}
+  await load();
+}
+async function doAuth(up){
+  const e=$('#em').value.trim(),p=$('#pw').value,m=$('#am');m.textContent='';
+  if(!e||p.length<8){m.textContent='กรอกอีเมล และรหัสผ่านอย่างน้อย 8 ตัวอักษร';return}
+  const r=up?await sb.auth.signUp({email:e,password:p}):await sb.auth.signInWithPassword({email:e,password:p});
+  if(r.error)m.textContent=r.error.message;
+  else if(up&&!r.data.session)m.textContent='สมัครแล้ว — ตรวจอีเมลเพื่อยืนยัน แล้วกลับมาเข้าสู่ระบบ';
+}
+async function signOut(){await sb.auth.signOut()}
+const LOGIN=`<div class="cd" style="max-width:380px;margin:30px auto"><h2>เข้าสู่ระบบ / สมัครใช้งาน</h2>
+<div class="mut s" style="margin-bottom:10px">ข้อมูลเทรดของแต่ละบัญชีแยกกัน เจ้าของบัญชีเท่านั้นที่เห็นข้อมูลของตัวเอง</div>
+<input id="em" type="email" placeholder="อีเมล" autocomplete="email" style="width:100%;margin-bottom:8px">
+<input id="pw" type="password" placeholder="รหัสผ่าน (8 ตัวขึ้นไป)" autocomplete="current-password" style="width:100%;margin-bottom:8px">
+<div class="row"><button class="b" onclick="doAuth(false)">เข้าสู่ระบบ</button><button class="b o" onclick="doAuth(true)">สมัครใหม่</button></div>
+<div id="am" class="l s"></div></div>`;
+
+/* ---------- parsing ---------- */
+const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
+function num(s){if(s==null)return NaN;s=String(s).replace(/[\s\u00a0\u202f]/g,'').replace(/[^\d.,\-+]/g,'');if(!s||s==='-')return NaN;const c=s.lastIndexOf(','),d=s.lastIndexOf('.');
+  if(c>-1&&d>-1)s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');
+  else if(c>-1)s=(/,\d{1,2}$/.test(s)&&s.split(',').length===2)?s.replace(',','.'):s.replace(/,/g,'');
+  return parseFloat(s)}
+function dt(s){s=String(s||'').trim();const p=x=>String(x).padStart(2,'0');
+  let m=s.match(/^(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if(!m){const n=s.match(/^(\d{1,2})[.\-\/](\d{1,2})[.\-\/](\d{4})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);if(n)m=[0,n[3],n[2],n[1],n[4],n[5],n[6]]}
+  return m?`${m[1]}-${p(m[2])}-${p(m[3])} ${p(m[4])}:${m[5]}:${p(m[6]||0)}`:null}
+function mapH(h){const m={};let t=0,p=0;const S=(k,i)=>{if(m[k]==null)m[k]=i};
+  h.forEach((x,i)=>{
+    if(x==='time')(t++?S('ct',i):S('ot',i));else if(x==='opentime')S('ot',i);else if(x==='closetime')S('ct',i);
+    else if(x==='price')(p++?S('cp',i):S('op',i));else if(x==='openprice')S('op',i);else if(x==='closeprice')S('cp',i);
+    else if(['position','positionid','ticket'].includes(x))S('pos',i);else if(x==='deal')S('dl',i);
+    else if(x==='symbol')S('sym',i);else if(x==='type')S('ty',i);else if(['volume','lots','size'].includes(x))S('vol',i);
+    else if(x==='sl')S('sl',i);else if(x==='tp')S('tp',i);else if(x==='commission')S('comm',i);else if(x==='swap')S('swap',i);else if(x==='fee')S('fee',i);else if(x==='profit')S('pr',i)});
+  return m}
+function parseRows(rows){
+  const R={tr:[],ops:[],warn:[]};let m=null,kind='';const byPos={};
+  for(const c of rows){
+    const h=c.map(x=>x.toLowerCase().replace(/[^a-z]/g,''));
+    if(h.includes('symbol')&&h.includes('type')&&h.includes('profit')){m=mapH(h);kind=h.includes('deal')&&!h.includes('position')?'deal':'pos';continue}
+    if(!m)continue;
+    const ty=String(c[m.ty]||'').toLowerCase().trim();
+    if(['balance','credit','charge','correction','bonus','deposit','withdrawal'].includes(ty)){
+      const v=num(c[m.pr]),t=dt(c[m.ot]);
+      if(!isNaN(v)&&t)R.ops.push({k:'o',id:'o_'+hash(t+'|'+ty+'|'+v+'|'+(c[m.dl]||'')),t,ty:ty==='balance'?(v>=0?'deposit':'withdrawal'):ty,amt:v});
+      continue}
+    if(kind==='deal'||(ty!=='buy'&&ty!=='sell'))continue;
+    const vol=num(c[m.vol]),pr=num(c[m.pr]),ot0=dt(c[m.ot]),ct=m.ct!=null?dt(c[m.ct]):null,ot=ot0||ct,z=i=>{const v=num(c[i]);return isNaN(v)?0:v};
+    if(isNaN(vol)||isNaN(pr)||!ot||!c[m.sym]){R.warn.push('ข้ามแถวที่ข้อมูลไม่ครบ: '+c.slice(0,5).join(' | '));continue}
+    const t={k:'t',pos:m.pos!=null?String(c[m.pos]).trim():'',sym:c[m.sym],dir:ty,vol,ot,ct,op:z(m.op),cp:z(m.cp),sl:z(m.sl),tp:z(m.tp),profit:pr,comm:z(m.comm),swap:z(m.swap),fee:z(m.fee),status:ct?'closed':'open',noOT:!ot0};
+    const p=byPos[t.pos];
+    if(t.pos&&p&&p.status==='closed'&&t.status==='closed'){ /* partial close: merge */
+      const v=p.vol+t.vol;p.cp=(p.cp*p.vol+t.cp*t.vol)/v;p.vol=r2(v);p.profit=r2(p.profit+t.profit);p.comm=r2(p.comm+t.comm);p.swap=r2(p.swap+t.swap);p.fee=r2(p.fee+t.fee);if(t.ct>p.ct)p.ct=t.ct;if(t.ot<p.ot)p.ot=t.ot;p.parts=(p.parts||1)+1;continue}
+    if(t.pos)byPos[t.pos]=t;R.tr.push(t)}
+  R.tr.forEach(t=>{t.net=r2(t.profit+t.comm+t.swap+t.fee);t.id='t_'+(t.pos?t.pos.replace(/\W/g,''):hash([t.sym,t.dir,t.ot,t.vol,t.op].join('|')))});
+  if(!m)R.warn.push('ไม่พบตารางที่มีคอลัมน์ Symbol / Type / Profit — ไม่รู้จักโครงสร้างไฟล์ (รองรับหัวคอลัมน์ภาษาอังกฤษ)');
+  else if(!R.tr.length)R.warn.push('ไม่พบรายการ Buy/Sell ที่ใช้ได้ (ถ้าเป็นรายงานแบบ Deals อย่างเดียว ให้ใช้รายงานที่มีตาราง Positions)');
+  return R}
+function parseCSV(t){
+  t=t.replace(/^\uFEFF/,'');const l1=t.split(/\r?\n/)[0],sep=['\t',';',','].sort((a,b)=>l1.split(b).length-l1.split(a).length)[0];
+  const rows=[];let r=[],c='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'&&t[i+1]==='"'){c+='"';i++}else if(ch==='"')q=false;else c+=ch}
+    else if(ch==='"')q=true;else if(ch===sep){r.push(c);c=''}else if(ch==='\n'){r.push(c.replace(/\r$/,''));rows.push(r);r=[];c=''}else c+=ch}
+  if(c||r.length){r.push(c.replace(/\r$/,''));rows.push(r)}
+  return rows.map(x=>x.map(y=>y.trim()))}
+async function readText(file){const b=new Uint8Array(await file.arrayBuffer());let e='utf-8';if(b[0]===255&&b[1]===254)e='utf-16le';else if(b[0]===254&&b[1]===255)e='utf-16be';return new TextDecoder(e).decode(b)}
+function parseFile(txt,name){
+  if(/\.html?$/i.test(name)||/<table/i.test(txt.slice(0,5000))||/<html/i.test(txt.slice(0,500))){
+    const d=new DOMParser().parseFromString(txt,'text/html');
+    return parseRows([...d.querySelectorAll('tr')].map(tr=>[...tr.children].map(td=>td.textContent.replace(/\s+/g,' ').trim())))}
+  return parseRows(parseCSV(txt))}
+function classify(R,ex){
+  const em=new Map(ex.map(x=>[x.id,x])),add=[],dup=[];
+  const seen=new Set();R.tr.forEach(t=>{if(seen.has(t.id)){dup.push(t);return}seen.add(t.id);const e=em.get(t.id);(e&&!(e.status==='open'&&t.status==='closed')?dup:add).push(t)});
+  const oa=[],od=[];const so=new Set();R.ops.forEach(o=>{(em.has(o.id)||so.has(o.id)?od:oa).push(o);so.add(o.id)});
+  return{add,dup,oa,od}}
+
+/* ---------- stats ---------- */
+function stats(a){
+  const w=a.filter(t=>t.profit>0),l=a.filter(t=>t.profit<0),gp=sum(w,'profit'),gl=sum(l,'profit'),n=a.length;
+  const o=[...a].sort((x,y)=>x.ct<y.ct?-1:x.ct>y.ct?1:0);let eq=0,pk=0,dd=0;
+  const curve=o.map(t=>{eq=r2(eq+t.net);pk=Math.max(pk,eq);dd=Math.max(dd,pk-eq);return{d:t.ct,v:eq}});
+  const rr=a.filter(t=>t.sl>0&&t.op&&t.cp&&t.op!==t.sl).map(t=>(t.dir==='buy'?t.cp-t.op:t.op-t.cp)/Math.abs(t.op-t.sl));
+  return{n,w:w.length,l:l.length,be:n-w.length-l.length,gp,gl,net:sum(a,'net'),cost:r2(sum(a,'comm')+sum(a,'swap')+sum(a,'fee')),
+    wr:n?w.length/n*100:null,lr:n?l.length/n*100:null,pf:gl<0?gp/-gl:null,aw:w.length?gp/w.length:null,al:l.length?-gl/l.length:null,dd:n?dd:null,curve,rr:rr.length?rr.reduce((s,x)=>s+x,0)/rr.length:null,rrn:rr.length}}
+const closed=()=>T.filter(t=>t.status==='closed'&&t.ct);
+const D=t=>t.ct.slice(0,10);
+const F=()=>closed().filter(t=>(!range.from||D(t)>=range.from)&&(!range.to||D(t)<=range.to));
+const grp=(a,fn)=>{const m={};a.forEach(t=>(m[fn(t)]??=[]).push(t));return m};
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const wk=s=>{const x=new Date(s+'T00:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return ymd(x)};
+
+/* ---------- charts ---------- */
+const empty=m=>`<div class="mut s" style="padding:20px;text-align:center">${m}</div>`;
+function lineC(c){if(c.length<2)return empty('ต้องมีอย่างน้อย 2 เทรดที่ปิดแล้ว');const W=600,H=170,p=6,vs=[0,...c.map(x=>x.v)],mn=Math.min(...vs),mx=Math.max(...vs),r=(mx-mn)||1;
+  const X=i=>p+i*(W-2*p)/(c.length-1),Y=v=>H-p-(v-mn)/r*(H-2*p);
+  return `<svg viewBox="0 0 ${W} ${H}" class="ch"><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#334" stroke-dasharray="4"/><polyline points="${c.map((x,i)=>X(i)+','+Y(x.v)).join(' ')}" fill="none" stroke="#3B82F6" stroke-width="2"/></svg><div class="mut s">ต่ำสุด ${f(mn)} · สูงสุด ${f(mx)} · สะสมกำไรสุทธิรายเทรด</div>`}
+function barC(a){if(!a.length)return empty('ไม่มีข้อมูล');const W=600,H=150,bw=W/a.length,z=H/2,mx=Math.max(...a.map(x=>Math.abs(x.v)))||1;
+  return `<svg viewBox="0 0 ${W} ${H}" class="ch">`+a.map((x,i)=>{const h=Math.max(Math.abs(x.v)/mx*(z-4),1);return `<rect x="${i*bw+bw*.15}" y="${x.v>=0?z-h:z}" width="${bw*.7}" height="${h}" fill="${x.v>=0?'#22C55E':'#EF4444'}"><title>${esc(x.l)}: ${f(x.v)}</title></rect>`}).join('')+`<line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="#334"/></svg><div class="mut s">${esc(a[0].l)} → ${esc(a[a.length-1].l)}</div>`}
+const bars=(a,fn,n)=>{const g=grp(a,fn);return Object.keys(g).sort().slice(-n).map(k=>({l:k,v:sum(g[k],'net')}))};
+
+/* ---------- views ---------- */
+function dash(){
+  const a=F(),s=stats(a),dep=sum(OPS.filter(o=>o.ty==='deposit'),'amt'),wd=sum(OPS.filter(o=>o.ty==='withdrawal'),'amt');
+  const K=(t,v,c='',n='')=>`<div class="k"><span class="mut s">${t}</span><b class="${c}">${v}</b>${n?`<span class="mut s">${n}</span>`:''}</div>`;
+  const pc=v=>v==null?'—':v.toFixed(1)+'%';
+  const na=[];if(s.pf==null)na.push('Profit Factor (ยังไม่มีเทรดขาดทุน)');if(s.rr==null)na.push('Avg R:R (ไม่มี Stop Loss ในข้อมูล)');if(!s.n)na.push('สถิติทั้งหมด (ยังไม่มีเทรดที่ปิดแล้ว)');
+  const sy=Object.entries(grp(a,t=>t.sym)).map(([k,v])=>({l:k,v:sum(v,'net')})).sort((x,y)=>y.v-x.v).slice(0,12);
+  const wd2=['อา','จ','อ','พ','พฤ','ศ','ส'],byw=grp(a,t=>new Date(D(t)+'T00:00:00').getDay());
+  return `<div class="g">
+  ${K('Total Net Profit',f(s.net),cl(s.net),'รวม Commission/Swap/Fee')}${K('Gross Profit',f(s.gp),'w')}${K('Gross Loss',f(s.gl),'l')}${K('Win Rate',pc(s.wr))}
+  ${K('Loss Rate',pc(s.lr))}${K('Total Trades',s.n)}${K('Winning',s.w,'w')}${K('Losing',s.l,'l','เสมอตัว '+s.be)}
+  ${K('Profit Factor',s.pf==null?'—':s.pf.toFixed(2))}${K('Average Win',f(s.aw),'w')}${K('Average Loss',f(s.al==null?null:-s.al),'l')}${K('Max Drawdown',s.dd==null?'—':f(-s.dd),'l','จากเส้นกำไรสะสมของเทรดที่ปิดแล้ว')}
+  ${K('Avg Risk/Reward',s.rr==null?'—':'1 : '+s.rr.toFixed(2),'',s.rrn?`จาก ${s.rrn} เทรดที่มี SL`:'')}${K('ต้นทุนรวม',f(s.cost),cl(s.cost),'Commission+Swap+Fee')}${K('ฝาก (ไม่นับเป็นกำไร)',f(dep),'',OPS.length+' รายการ')}${K('ถอน (ไม่นับเป็นกำไร)',f(wd))}</div>
+  ${na.length?`<div class="mut s" style="margin:8px 0">คำนวณไม่ได้เพราะข้อมูลไม่พอ: ${na.join(' · ')}</div>`:''}
+  <div class="cd"><h2>Equity Curve</h2>${lineC(s.curve)}<div class="mut s">ไม่รวมกำไร/ขาดทุนลอยตัว และไม่รวมยอดฝากถอน (ไฟล์ไม่มี Equity จริง)</div></div>
+  <div class="cd"><h2>Daily P&L (30 วันล่าสุดที่มีเทรด)</h2>${barC(bars(a,D,30))}</div>
+  <div class="cd"><h2>Monthly P&L</h2>${barC(bars(a,t=>D(t).slice(0,7),12))}</div>
+  <div class="cd"><h2>Win/Loss Distribution</h2>${s.n?`<div style="display:flex;height:22px;border-radius:6px;overflow:hidden"><div style="width:${s.w/s.n*100}%;background:var(--win)"></div><div style="width:${s.be/s.n*100}%;background:#64748b"></div><div style="width:${s.l/s.n*100}%;background:var(--loss)"></div></div><div class="s mut">Win ${s.w} · เสมอตัว ${s.be} · Loss ${s.l}</div>`:empty('ไม่มีข้อมูล')}</div>
+  <div class="cd"><h2>Performance Overview — กำไรสุทธิตาม Symbol</h2>${barC(sy)}<h2 style="margin-top:12px">ตามวันในสัปดาห์ (วันปิดออเดอร์)</h2>${barC([0,1,2,3,4,5,6].filter(d=>byw[d]).map(d=>({l:wd2[d],v:sum(byw[d],'net')})))}</div>
+  <div class="cd np"><h2>📋 สรุปสำหรับวิเคราะห์ด้วย AI</h2><div class="mut s" style="margin-bottom:8px">คัดลอกสรุปตัวเลขไปวางใน AI ที่คุณใช้ (Claude, ChatGPT ฯลฯ) — เว็บนี้ไม่ได้ส่งข้อมูลให้ AI เอง</div><button class="b" onclick="showSum()">ดู/คัดลอกสรุป</button></div>`}
+function sumText(){
+  const a=F(),s=stats(a),p=(v,d=2)=>v==null?'N/A':v.toFixed(d),wd=['อา','จ','อ','พ','พฤ','ศ','ส'];
+  const L=o=>Object.entries(o).map(([k,v])=>{const x=stats(v);return `- ${k}: ${x.n} เทรด, ชนะ ${x.w}, net ${f(x.net)}`}).join('\n');
+  const byD=grp(a,t=>t.dir.toUpperCase()),bySym=grp(a,t=>t.sym),byW=grp(a,t=>wd[new Date(D(t)+'T00:00:00').getDay()]),byH=grp(a,t=>t.ct.slice(11,13)+'h');
+  return `ช่วยวิเคราะห์ผลเทรดของฉันจากตัวเลขสรุปด้านล่าง: จุดแข็ง จุดอ่อน รูปแบบที่เห็น และสิ่งที่ควรตรวจสอบเพิ่ม อ้างอิงเฉพาะตัวเลขนี้ อย่าเดาข้อมูลที่ไม่มี และอย่าให้สัญญาณซื้อขาย
+
+ช่วงข้อมูล (วันที่ปิดออเดอร์): ${range.from||'เริ่มต้น'} ถึง ${range.to||'ล่าสุด'}
+เทรดที่ปิดแล้ว ${s.n} | ชนะ ${s.w} | แพ้ ${s.l} | เสมอตัว ${s.be}
+Win rate ${p(s.wr,1)}% | Profit factor ${p(s.pf)} | Net ${f(s.net)}
+Gross profit ${f(s.gp)} | Gross loss ${f(s.gl)} | ต้นทุน (comm+swap+fee) ${f(s.cost)}
+กำไรเฉลี่ยต่อไม้ชนะ ${p(s.aw)} | ขาดทุนเฉลี่ยต่อไม้แพ้ ${p(s.al)} | Max drawdown (จากกำไรสะสม) ${p(s.dd)}
+แยกตามทิศทาง:
+${L(byD)}
+แยกตาม Symbol:
+${L(bySym)}
+แยกตามวันที่ปิด:
+${L(byW)}
+แยกตามชั่วโมงที่ปิด:
+${L(byH)}
+หมายเหตุ: ไม่มีข้อมูลเวลาเปิดออเดอร์/SL/TP ในบางรายการ`}
+function showSum(){
+  const a=F();if(a.length<5){modal('ต้องมีเทรดที่ปิดแล้วอย่างน้อย 5 รายการในช่วงที่เลือก',[['ปิด','o',closeM]]);return}
+  const t=sumText();
+  modal('<h2>สรุปสำหรับวิเคราะห์ด้วย AI</h2><textarea id="sx" readonly rows="14" style="width:100%">'+esc(t)+'</textarea><div class="mut s">คัดลอกแล้วนำไปวางใน AI ที่คุณใช้ — เว็บนี้ไม่ได้ส่งข้อมูลให้ AI เอง</div>',
+    [['ปิด','o',closeM],['คัดลอก','',async ev=>{try{await navigator.clipboard.writeText(t);ev.target.textContent='คัดลอกแล้ว ✓'}catch(e){$('#sx').select();ev.target.textContent='เลือกข้อความแล้ว กดคัดลอกเอง'}}]])}
+function trs(){
+  const all=F(),syms=[...new Set(closed().map(t=>t.sym))].sort();
+  let a=all.filter(t=>(!tf.sym||t.sym===tf.sym)&&(!tf.dir||t.dir===tf.dir)&&(!tf.q||(t.sym+' '+t.pos+' '+t.id).toLowerCase().includes(tf.q.toLowerCase())));
+  a.sort((x,y)=>tf.sort==='hi'?y.net-x.net:tf.sort==='lo'?x.net-y.net:(y.ct<x.ct?-1:1));
+  const o=T.filter(t=>t.status==='open');
+  return `<div class="row np"><input placeholder="ค้นหา Symbol / Position" value="${esc(tf.q)}" oninput="tf.q=this.value;render(1)" style="flex:1;min-width:140px">
+  <select onchange="tf.sym=this.value;render()"><option value="">ทุก Symbol</option>${syms.map(s=>`<option ${s===tf.sym?'selected':''}>${esc(s)}</option>`).join('')}</select>
+  <select onchange="tf.dir=this.value;render()"><option value="">Buy+Sell</option><option value="buy" ${tf.dir==='buy'?'selected':''}>BUY</option><option value="sell" ${tf.dir==='sell'?'selected':''}>SELL</option></select>
+  <select onchange="tf.sort=this.value;render()"><option value="ct">ล่าสุด</option><option value="hi" ${tf.sort==='hi'?'selected':''}>กำไรมาก→น้อย</option><option value="lo" ${tf.sort==='lo'?'selected':''}>ขาดทุนมาก→น้อย</option></select>
+  <button class="b" onclick="manual()">➕ เพิ่ม</button><button class="b r" onclick="delSel()">ลบที่เลือก (${sel.size})</button></div>
+  <div class="cd sc"><table><tr><th>วันที่ปิด</th><th>Symbol</th><th>Dir</th><th>Lot</th><th>Entry</th><th>Exit</th><th>Gross</th><th>Comm</th><th>Swap</th><th>Net</th><th>ผล</th><th></th></tr>
+  ${a.slice(0,300).map(t=>`<tr class="cl" onclick="detail('${t.id}')"><td>${esc(t.ct.slice(0,16))}</td><td>${esc(t.sym)}</td><td>${t.dir.toUpperCase()}</td><td>${t.vol}</td><td>${t.op}</td><td>${t.cp}</td><td class="${cl(t.profit)}">${f(t.profit)}</td><td>${f(t.comm)}</td><td>${f(t.swap)}</td><td class="${cl(t.net)}">${f(t.net)}</td><td>${t.profit>0?'Win':t.profit<0?'Loss':'BE'}</td><td onclick="event.stopPropagation()"><input type="checkbox" ${sel.has(t.id)?'checked':''} onchange="this.checked?sel.add('${t.id}'):sel.delete('${t.id}');render(1)"></td></tr>`).join('')||'<tr><td colspan="12" class="mut">ยังไม่มีข้อมูล — ไปที่แท็บ “ข้อมูล” เพื่อนำเข้า</td></tr>'}</table>
+  ${a.length>300?`<div class="mut s">แสดง 300 จาก ${a.length} รายการ (ใช้ตัวกรองเพื่อดูเพิ่ม)</div>`:''}</div>
+  ${o.length?`<div class="cd"><h2>ออเดอร์ที่ยังเปิดอยู่ (${o.length}) — ไม่นับในสถิติ</h2><div class="sc"><table><tr><th>เปิดเมื่อ</th><th>Symbol</th><th>Dir</th><th>Lot</th><th>Entry</th><th>Floating</th></tr>${o.map(t=>`<tr><td>${esc(t.ot.slice(0,16))}</td><td>${esc(t.sym)}</td><td>${t.dir.toUpperCase()}</td><td>${t.vol}</td><td>${t.op}</td><td>${f(t.profit)}</td></tr>`).join('')}</table></div></div>`:''}`}
+function detail(id){const t=T.find(x=>x.id===id);if(!t)return;
+  const rows=[['Symbol',t.sym],['Position ID',t.pos||'—'],['Direction',t.dir.toUpperCase()],['Volume',t.vol],['Open',t.noOT?'ไม่มีในไฟล์ที่นำเข้า':t.ot],['Close',t.ct||'ยังเปิดอยู่'],['Open price',t.op],['Close price',t.cp],['Stop Loss',t.sl||'—'],['Take Profit',t.tp||'—'],['Gross profit',f(t.profit)],['Commission',f(t.comm)],['Swap',f(t.swap)],['Fee',f(t.fee)],['Net',f(t.net)],['จำนวน partial close ที่รวม',t.parts||1]];
+  modal(`<h2>รายละเอียดออเดอร์</h2><table>${rows.map(r=>`<tr><td class="mut">${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>`,[['ปิด','o',closeM]])}
+async function delSel(){if(!sel.size)return;modal(`ลบ ${sel.size} รายการที่เลือก?`,[['ยกเลิก','o',closeM],['ลบ','r',async()=>{closeM();await del([...sel]);sel.clear();render()}]])}
+
+function calv(){
+  const y=cm.getFullYear(),mo=cm.getMonth(),g=grp(closed().filter(t=>D(t).startsWith(y+'-'+String(mo+1).padStart(2,'0'))),D),first=(new Date(y,mo,1).getDay()+6)%7,days=new Date(y,mo+1,0).getDate();
+  let h=['จ','อ','พ','พฤ','ศ','ส','อา'].map(d=>`<div class="h">${d}</div>`).join('')+'<div style="visibility:hidden"></div>'.repeat(first);
+  for(let d=1;d<=days;d++){const k=y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'),x=g[k],n=x?sum(x,'net'):0;
+    h+=`<div onclick="cday='${k}';render()" style="background:${!x?'#1b2740':n>=0?'#22C55E33':'#EF444433'};${cday===k?'outline:2px solid var(--pri)':''}">${d}${x?`<br><b class="${cl(n)}">${f(n)}</b><br>${x.length}`:''}</div>`}
+  const dd=cday&&grp(closed(),D)[cday];
+  return `<div class="row np"><button class="b o" onclick="cm=new Date(${y},${mo-1},1);render()">◀</button><b>${y}-${String(mo+1).padStart(2,'0')}</b><button class="b o" onclick="cm=new Date(${y},${mo+1},1);render()">▶</button><span class="mut s">เขียว=กำไร แดง=ขาดทุน เทา=ไม่มีเทรด</span></div><div class="cal">${h}</div>
+  ${cday?`<div class="cd" style="margin-top:12px"><h2>${cday}</h2>${dd?(s=>`<div class="s">ออเดอร์ ${s.n} · กำไรสุทธิ <b class="${cl(s.net)}">${f(s.net)}</b> · Win Rate ${s.wr.toFixed(0)}% · Gross+ ${f(s.gp)} · Gross− ${f(s.gl)}</div><div class="sc"><table>${dd.map(t=>`<tr class="cl" onclick="detail('${t.id}')"><td>${esc(t.ct.slice(11,16))}</td><td>${esc(t.sym)}</td><td>${t.dir.toUpperCase()}</td><td>${t.vol}</td><td class="${cl(t.net)}">${f(t.net)}</td></tr>`).join('')}</table></div>`)(stats(dd)):'<span class="mut">ไม่มีการเทรดวันนี้</span>'}</div>`:''}`}
+
+function repRows(){
+  const a=F(),fn={day:D,week:t=>wk(D(t)),month:t=>D(t).slice(0,7),all:()=>'ทั้งหมด'}[rp],g=grp(a,fn);
+  return Object.keys(g).sort().reverse().map(k=>({p:k,...stats(g[k])}))}
+function rep(){const R=repRows();
+  return `<div class="row np"><select onchange="rp=this.value;render()">${[['day','Daily'],['week','Weekly'],['month','Monthly'],['all','All-Time']].map(x=>`<option value="${x[0]}" ${rp===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select>
+  <button class="b" onclick="exRep('csv')">CSV</button><button class="b" onclick="exRep('json')">JSON</button><button class="b o" onclick="try{print()}catch(e){alert('พิมพ์ไม่ได้ในหน้านี้')}">พิมพ์/PDF</button></div>
+  <div class="cd sc"><table><tr><th>ช่วง</th><th>เทรด</th><th>W/L</th><th>Win%</th><th>Gross+</th><th>Gross−</th><th>Net</th><th>PF</th></tr>${R.map(r=>`<tr><td>${esc(r.p)}</td><td>${r.n}</td><td>${r.w}/${r.l}</td><td>${r.wr.toFixed(0)}%</td><td>${f(r.gp)}</td><td>${f(r.gl)}</td><td class="${cl(r.net)}">${f(r.net)}</td><td>${r.pf==null?'—':r.pf.toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="8" class="mut">ไม่มีข้อมูล</td></tr>'}</table></div>`}
+function save(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith('json')?'application/json':'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+const csvE=v=>/[",\n]/.test(String(v))?'"'+String(v).replace(/"/g,'""')+'"':v;
+function exRep(t){const R=repRows().map(r=>({period:r.p,trades:r.n,wins:r.w,losses:r.l,winRate:r.wr?.toFixed(2),grossProfit:r.gp,grossLoss:r.gl,net:r.net,profitFactor:r.pf?.toFixed(3)??''}));
+  save(`report-${rp}.${t}`,t==='json'?JSON.stringify(R,null,1):Object.keys(R[0]||{period:1}).join(',')+'\n'+R.map(r=>Object.values(r).map(csvE).join(',')).join('\n'))}
+function exTrades(){const k=['id','pos','sym','dir','vol','ot','ct','op','cp','sl','tp','profit','comm','swap','fee','net'];save('trades.csv',k.join(',')+'\n'+closed().map(t=>k.map(x=>csvE(t[x]??'')).join(',')).join('\n'))}
+
+function dat(){
+  const p=pend;
+  return `<div class="cd"><h2>1) นำเข้ารายงาน MT5</h2><div class="mut s" style="margin-bottom:8px">รองรับ HTML Statement / Detailed Report / CSV (หัวคอลัมน์ภาษาอังกฤษ) · เลือกไฟล์ → ตรวจ Preview → ยืนยัน</div><input type="file" accept=".html,.htm,.csv,.txt" onchange="pick(this)">
+  ${p?`<div style="margin-top:10px"><b>${esc(p.name)}</b><div class="s">ใหม่: ${p.c.add.filter(t=>t.status==='closed').length} เทรดปิดแล้ว · ${p.c.add.filter(t=>t.status==='open').length} ยังเปิดอยู่ · ${p.c.oa.length} ฝาก/ถอน/เครดิต · ซ้ำ (จะข้าม): ${p.c.dup.length+p.c.od.length} · ผลรวมกำไรสุทธิเทรดใหม่ ${f(sum(p.c.add.filter(t=>t.status==='closed'),'net'))}</div>
+  ${p.R.warn.slice(0,6).map(w=>`<div class="s l">⚠ ${esc(w)}</div>`).join('')}${p.R.warn.length>6?`<div class="s l">…และอีก ${p.R.warn.length-6} คำเตือน</div>`:''}
+  <div class="sc"><table><tr><th>ปิด</th><th>Symbol</th><th>Dir</th><th>Lot</th><th>Entry→Exit</th><th>Net</th></tr>${p.c.add.slice(0,60).map(t=>`<tr><td>${esc((t.ct||'เปิดอยู่').slice(0,16))}</td><td>${esc(t.sym)}</td><td>${t.dir}</td><td>${t.vol}</td><td>${t.op}→${t.cp}</td><td>${f(t.net)}</td></tr>`).join('')}</table></div>
+  <div class="row" style="margin-top:8px"><button class="b" onclick="doImp()" ${p.c.add.length+p.c.oa.length?'':'disabled'}>ยืนยัน Import</button><button class="b o" onclick="pend=null;render()">ยกเลิก</button></div></div>`:''}</div>
+  <div class="cd"><h2>2) สำรอง / กู้คืน</h2><div class="row"><button class="b" onclick="exBk()">Export Backup (JSON)</button><button class="b o" onclick="exTrades()">Export Trades CSV</button></div><div class="s mut">กู้คืน Backup:</div><input type="file" accept=".json" onchange="restore(this)"></div>
+  <div class="cd"><h2>3) ตรวจสอบความถูกต้อง</h2><button class="b o" onclick="tests()">รัน Test Cases (ข้อมูลตัวอย่างแยกจากข้อมูลจริง)</button></div>
+  <div class="cd"><h2>บันทึกด้วยมือ</h2><div class="mut s" style="margin-bottom:8px">เพิ่มเทรดที่ปิดแล้ว หรือบันทึกฝาก/ถอน (สำหรับคนที่ส่งออกรายงานไม่ได้)</div><button class="b" onclick="manual()">➕ เพิ่มรายการ</button></div>
+  <div class="cd"><h2>4) ลบข้อมูลทั้งหมด</h2><button class="b r" onclick="clearAll()">Clear All Data</button></div>
+  <div class="s mut">ข้อมูลทั้งหมด: ${T.length} เทรด · ${OPS.length} ฝาก/ถอน</div>`}
+async function pick(el){const file=el.files[0];if(!file)return;try{const R=parseFile(await readText(file),file.name);pend={name:file.name,R,c:classify(R,[...T,...OPS])}}catch(e){pend={name:file.name,R:{warn:['อ่านไฟล์ไม่สำเร็จ: '+e.message]},c:{add:[],dup:[],oa:[],od:[]}}}render()}
+async function doImp(){const items=[...pend.c.add,...pend.c.oa];try{await put(items);const n=items.length;pend=null;render();modal(`นำเข้า ${n} รายการแล้ว`+' และบันทึกลงฐานข้อมูลแล้ว',[['ปิด','o',closeM]])}catch(e){modal('บันทึกไม่สำเร็จ: '+esc(e.message||e.code),[['ปิด','o',closeM]])}}
+function exBk(){save('trading-journal-backup.json',JSON.stringify({v:1,at:new Date().toISOString(),trades:T,ops:OPS}))}
+async function restore(el){const file=el.files[0];if(!file)return;try{const j=JSON.parse(await readText(file));if(!Array.isArray(j.trades)||!Array.isArray(j.ops))throw new Error('ไม่ใช่ไฟล์ Backup ของระบบนี้');await put([...j.trades,...j.ops]);render();modal(`กู้คืน ${j.trades.length+j.ops.length} รายการแล้ว`,[['ปิด','o',closeM]])}catch(e){modal('กู้คืนไม่สำเร็จ: '+esc(e.message),[['ปิด','o',closeM]])}}
+function clearAll(){modal('ลบข้อมูลทั้งหมด? (ครั้งที่ 1/2)',[['ยกเลิก','o',closeM],['ต่อไป','r',()=>modal('ยืนยันอีกครั้ง: ข้อมูลทั้งหมดจะหายถาวร กู้คืนได้เฉพาะจากไฟล์ Backup (2/2)',[['ยกเลิก','o',closeM],['ลบทั้งหมด','r',async()=>{closeM();await del([...T,...OPS].map(x=>x.id));render()}]])]])}
+
+/* ---------- manual entry ---------- */
+function manual(){
+  const n=new Date();n.setMinutes(n.getMinutes()-n.getTimezoneOffset());const now=n.toISOString().slice(0,16);
+  const i=(id,l,v='',t='number')=>`<label class="s mut">${l}<br><input id="${id}" type="${t}" step="any" value="${v}" style="width:100%"></label>`;
+  const h=(a,b)=>`<div class="row"><div style="flex:1">${a}</div><div style="flex:1">${b}</div></div>`;
+  modal(`<h2>บันทึกด้วยมือ</h2><select id="mty" onchange="mt()" style="width:100%;margin-bottom:8px"><option value="t">เทรดที่ปิดแล้ว</option><option value="d">ฝากเงิน</option><option value="w">ถอนเงิน</option></select>
+  <div id="mtr">${h(i('msy','Symbol','XAUUSD','text'),`<label class="s mut">ทิศทาง<br><select id="mdr" style="width:100%"><option value="buy">BUY</option><option value="sell">SELL</option></select></label>`)}
+  ${h(i('mvl','Lot','0.01'),i('mpr','กำไร/ขาดทุน (Profit)'))}${h(i('men','ราคาเข้า'),i('mex','ราคาออก'))}${h(i('msl','Stop Loss (ถ้ามี)'),i('mtp','Take Profit (ถ้ามี)'))}${h(i('mcm','Commission','0'),i('msw','Swap','0'))}${i('mot','เวลาเปิด (ถ้ามี)','','datetime-local')}</div>
+  <div id="mam" style="display:none">${i('mamt','จำนวนเงิน')}</div>${i('mct','เวลา (ปิดออเดอร์ / ทำรายการ)',now,'datetime-local')}<div id="mer" class="l s" style="margin-top:6px"></div>`,
+    [['ยกเลิก','o',closeM],['บันทึก','',saveManual]])}
+function mt(){const v=$('#mty').value;$('#mtr').style.display=v==='t'?'':'none';$('#mam').style.display=v==='t'?'none':''}
+async function saveManual(){
+  const g=id=>$('#'+id).value.trim(),nm=id=>{const v=g(id);return v===''?NaN:Number(v)},E=m=>{$('#mer').textContent=m};
+  const ty=g('mty'),ct=dt(g('mct'));let it;
+  if(!ct)return E('กรอกเวลาให้ถูกต้อง');
+  if(ty==='t'){
+    const sym=g('msy').toUpperCase(),vol=nm('mvl'),pr=nm('mpr'),op=nm('men'),cp=nm('mex'),z=id=>{const v=nm(id);return isNaN(v)?0:v},ot0=g('mot')?dt(g('mot')):null;
+    if(!sym||[vol,pr,op,cp].some(isNaN)||vol<=0)return E('กรอก Symbol, Lot, ราคาเข้า/ออก และกำไร/ขาดทุนให้ครบ');
+    const ot=ot0||ct;
+    it={k:'t',pos:'',sym,dir:g('mdr'),vol,ot,ct,op,cp,sl:z('msl'),tp:z('mtp'),profit:pr,comm:z('mcm'),swap:z('msw'),fee:0,status:'closed',noOT:!ot0};
+    it.net=r2(it.profit+it.comm+it.swap+it.fee);it.id='t_'+hash([it.sym,it.dir,it.ot,it.vol,it.op].join('|'));
+    if(T.some(x=>x.id===it.id))return E('มีรายการนี้อยู่แล้ว (ซ้ำ)');
+  }else{
+    const a=nm('mamt');if(isNaN(a)||a<=0)return E('กรอกจำนวนเงินเป็นตัวเลขมากกว่า 0');
+    const amt=ty==='d'?a:-a;it={k:'o',t:ct,ty:ty==='d'?'deposit':'withdrawal',amt};it.id='o_'+hash(ct+'|'+it.ty+'|'+amt+'|manual');
+    if(OPS.some(x=>x.id===it.id))return E('มีรายการนี้อยู่แล้ว (ซ้ำ)')}
+  try{await put([it]);closeM()}catch(e){E('บันทึกไม่สำเร็จ: '+e.message)}
+}
+/* ---------- tests (isolated sample data) ---------- */
+function tests(){
+  const H='Position,Symbol,Type,Volume,Open Time,Open Price,S/L,T/P,Close Time,Close Price,Commission,Swap,Profit\n';
+  const csv=H+'1,XAUUSD,buy,0.1,2026.10.01 09:00:00,2000,1990,2020,2026.10.01 12:00:00,2010,-2,0,100\n2,XAUUSD,sell,0.1,2026.10.02 09:00,2010,2020,1990,2026.10.02 10:00,2015,-2,0,-50\n3,EURUSD,buy,0.1,2026.10.03 09:00,1.1,,,2026.10.03 10:00,1.2,-1,0,30\n3,EURUSD,buy,0.1,2026.10.03 09:00,1.1,,,2026.10.03 11:00,1.3,-1,0,20\n4,XAUUSD,buy,0.1,2026.10.04 09:00,2000,,,,,0,0,5\n,,balance,,2026.09.30 00:00,,,,,,,,1000';
+  const R=parseRows(parseCSV(csv)),cl2=R.tr.filter(t=>t.status==='closed'),s=stats(cl2),c2=classify(R,[...R.tr,...R.ops]);
+  const ok=[['นับเทรดปิดแล้ว = 3 (partial close รวมเป็น 1)',cl2.length===3],['ออเดอร์เปิดอยู่ = 1 แยกจากสถิติ',R.tr.length-cl2.length===1],['Deposit แยกออก (1 รายการ, ไม่อยู่ในเทรด)',R.ops.length===1&&R.ops[0].ty==='deposit'],
+    ['Net รวม = 94.00',s.net===94],['Gross Profit 150 / Gross Loss -50',s.gp===150&&s.gl===-50],['Win rate = 66.67%',Math.abs(s.wr-66.667)<.01],['Profit Factor = 3',s.pf===3],['Avg Win 75 / Avg Loss 50',s.aw===75&&s.al===50],['Max Drawdown = 52',s.dd===52],
+    ['Partial close: volume 0.2, net 48',cl2.find(t=>t.pos==='3').vol===0.2&&cl2.find(t=>t.pos==='3').net===48],['Import ซ้ำ: ไม่มีรายการใหม่',c2.add.length===0&&c2.oa.length===0],
+    ['รูปแบบตัวเลข 1.234,56 / 1 234.56',num('1.234,56')===1234.56&&num('1 234.56')===1234.56],['รูปแบบวันที่ 05.11.2026 14:30',dt('05.11.2026 14:30')==='2026-11-05 14:30:00']];
+  modal(`<h2>Test Cases</h2>${ok.map(x=>`<div class="${x[1]?'w':'l'}">${x[1]?'✓':'✗'} ${x[0]}</div>`).join('')}<div class="mut s" style="margin-top:8px">ใช้ข้อมูลตัวอย่างในหน่วยความจำ ไม่แตะข้อมูลจริง</div>`,[['ปิด','o',closeM]])}
+
+/* ---------- shell ---------- */
+function modal(h,b){$('#mb').innerHTML=(typeof h==='string'&&!h.startsWith('<')?`<p>${h}</p>`:h)+'<div class="row" style="margin-top:12px;justify-content:flex-end"></div>';
+  b.forEach(([t,c,fn])=>{const e=document.createElement('button');e.className='b '+c;e.textContent=t;e.onclick=fn;$('#mb .row').appendChild(e)});$('#mo').style.display='flex'}
+const closeM=()=>{$('#mo').style.display='none'};
+function setR(){range={from:$('#rf').value,to:$('#rt').value};render()}
+function render(keep){
+  document.body.classList.toggle('lo',mode==='auth');
+  if(mode==='auth'){$('#nav').innerHTML='';$('#st').innerHTML='';$('#v').innerHTML=LOGIN;return}
+  $('#nav').innerHTML=VIEWS.map(([k,t])=>`<button class="${k===view?'on':''}" onclick="view='${k}';render()">${t}</button>`).join('');
+  $('#st').innerHTML=mode==='cloud'?'<span class="w">● บันทึกแล้ว</span> <span class="mut">'+esc(EMAIL)+'</span> <a href="#" onclick="signOut();return false" style="color:var(--pri)">ออก</a>':mode==='local'?'<span class="l">⚠ ไม่ได้เชื่อมฐานข้อมูล — ข้อมูลอยู่ในหน้านี้เท่านั้น ให้ Export Backup</span>':'<span class="mut">กำลังเชื่อมต่อ…</span>';
+  if(keep){const e=document.activeElement;if(e&&e.tagName==='INPUT'&&e.type==='text'){const p=e.selectionStart;$('#v').innerHTML={dash,tr:trs,cal:calv,rep,dat}[view]();const n=$('#v input[type=text],#v input:not([type])');if(n){n.focus();n.setSelectionRange(p,p)}return}}
+  $('#v').innerHTML={dash,tr:trs,cal:calv,rep,dat}[view]()}
+render();init();
+</script></body></html>
